@@ -29,6 +29,15 @@ npm run dev
 Apri http://localhost:5173. Dal telefono sulla stessa rete Wi-Fi usa l'indirizzo "Network"
 che Vite stampa nel terminale.
 
+## Online
+
+L'app è pubblicata su **https://lucazanfrisco.github.io/abbonamenti/** (GitHub Pages, branch `gh-pages`).
+Per pubblicare una nuova versione dopo una modifica:
+
+```bash
+npm run deploy
+```
+
 ## Versione installabile (PWA)
 
 ```bash
