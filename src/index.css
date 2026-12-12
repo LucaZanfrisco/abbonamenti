@@ -55,9 +55,19 @@
   box-sizing: border-box;
 }
 
+html,
+body {
+  overflow-x: hidden;
+}
+
 body {
   margin: 0;
   min-height: 100vh;
+}
+
+/* Con una modale aperta la pagina sotto non scorre. */
+body:has(dialog[open]) {
+  overflow: hidden;
 }
 
 h1,
@@ -574,9 +584,14 @@ textarea:focus-visible {
 
 /* Dialog / form */
 .dialog {
-  width: min(520px, calc(100vw - 24px));
+  width: min(520px, calc(100% - 24px));
+  max-width: calc(100% - 24px);
   max-height: calc(100dvh - 24px);
   padding: 0;
+  /* La modale scorre solo in verticale, mai di lato. */
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   border: 1px solid var(--border);
   border-radius: 16px;
   background: var(--surface);
@@ -592,6 +607,16 @@ textarea:focus-visible {
   flex-direction: column;
   gap: 14px;
   padding: 20px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.discount-box {
+  min-width: 0;
+}
+
+.discount-preview {
+  overflow-wrap: anywhere;
 }
 
 .dialog-header {
@@ -632,7 +657,12 @@ textarea:focus-visible {
 .field input,
 .field select,
 .field textarea {
+  display: block;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  /* 16px evita lo zoom automatico di Safari su iPhone quando si tocca un campo. */
+  font-size: 16px;
   padding: 9px 11px;
   border-radius: 9px;
   border: 1px solid var(--border);
@@ -790,4 +820,21 @@ textarea:focus-visible {
 
 .sub-details dt {
   white-space: nowrap;
+}
+
+/* Safari su iPhone: i campi data hanno una larghezza minima propria che sfora dalla modale. */
+.field input[type='date'] {
+  -webkit-appearance: none;
+  appearance: none;
+  min-height: 42px;
+  text-align: left;
+}
+
+.field input[type='date']::-webkit-date-and-time-value {
+  text-align: left;
+}
+
+/* fieldset ha min-width: min-content di default e si allarga col contenuto. */
+fieldset {
+  min-width: 0;
 }
