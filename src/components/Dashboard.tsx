@@ -1,0 +1,191 @@
+import type { CSSProperties } from 'react'
+import type { Subscription } from '../types'
+import { addDays, daysBetween, formatShortDate, relativeDays, renewalsBetween, startOfToday } from '../lib/dates'
+import {
+  formatEuro,
+  monthlyCost,
+  monthlySavings,
+  priceOn,
+  upcomingIncrease,
+  yearlyCost,
+} from '../lib/money'
+import { PAYMENTS_PER_YEAR } from '../types'
+import { categoryHue, UNCATEGORIZED } from '../lib/categories'
+
+interface Props {
+  subscriptions: Subscription[]
+  onEdit: (sub: Subscription) => void
+  onAdd: () => void
+}
+
+const UPCOMING_DAYS = 30
+/** Con quanto anticipo segnalare la fine di uno sconto, per avere il tempo di disdire. */
+const DISCOUNT_WARNING_DAYS = 60
+
+export function Dashboard({ subscriptions, onEdit, onAdd }: Props) {
+  const active = subscriptions.filter((s) => s.active)
+
+  if (active.length === 0) {
+    return (
+      <div className="welcome">
+        <h2>Nessun abbonamento attivo</h2>
+        <p>
+          Aggiungi i tuoi abbonamenti per vedere quanto spendi e quando arriveranno i prossimi addebiti.
+        </p>
+        <button className="button primary" onClick={onAdd}>
+          + Aggiungi il primo abbonamento
+        </button>
+      </div>
+    )
+  }
+
+  const today = startOfToday()
+  const end = addDays(today, UPCOMING_DAYS)
+
+  const monthly = active.reduce((sum, s) => sum + monthlyCost(s), 0)
+  const yearly = active.reduce((sum, s) => sum + yearlyCost(s), 0)
+
+  const upcoming = active
+    .flatMap((sub) => renewalsBetween(sub.renewalAnchor, sub.frequency, today, end).map((date) => ({ sub, date })))
+    .sort((a, b) => a.date.getTime() - b.date.getTime() || a.sub.name.localeCompare(b.sub.name, 'it'))
+  const upcomingTotal = upcoming.reduce((sum, u) => sum + priceOn(u.sub, u.date), 0)
+
+  const savingsMonthly = active.reduce((sum, s) => sum + monthlySavings(s, today), 0)
+
+  const discountWarningEnd = addDays(today, DISCOUNT_WARNING_DAYS)
+  const endingDiscounts = active
+    .map((sub) => ({ sub, date: upcomingIncrease(sub, today) }))
+    .filter((d): d is { sub: Subscription; date: Date } => d.date !== null && d.date <= discountWarningEnd)
+    .sort((a, b) => a.date.getTime() - b.date.getTime())
+
+  const byCategory = new Map<string, number>()
+  for (const s of active) {
+    const key = s.category || UNCATEGORIZED
+    byCategory.set(key, (byCategory.get(key) ?? 0) + monthlyCost(s))
+  }
+  const categories = [...byCategory.entries()].sort((a, b) => b[1] - a[1])
+  const maxCategory = categories[0]?.[1] ?? 1
+
+  return (
+    <div className="dashboard">
+      <section className="stats">
+        <div className="stat">
+          <span className="stat-label">Al mese</span>
+          <strong className="stat-value">{formatEuro(monthly)}</strong>
+        </div>
+        <div className="stat">
+          <span className="stat-label">All'anno</span>
+          <strong className="stat-value">{formatEuro(yearly)}</strong>
+        </div>
+        <div className="stat">
+          <span className="stat-label">Prossimi {UPCOMING_DAYS} giorni</span>
+          <strong className="stat-value">{formatEuro(upcomingTotal)}</strong>
+        </div>
+        <div className="stat">
+          <span className="stat-label">Abbonamenti attivi</span>
+          <strong className="stat-value">{active.length}</strong>
+        </div>
+        {savingsMonthly > 0 && (
+          <div className="stat savings">
+            <span className="stat-label">Risparmio con gli sconti</span>
+            <strong className="stat-value">{formatEuro(savingsMonthly)}/mese</strong>
+            <small>{formatEuro(savingsMonthly * 12)} all'anno</small>
+          </div>
+        )}
+      </section>
+
+      {endingDiscounts.length > 0 && (
+        <section className="panel discount-panel">
+          <h2>Sconti in scadenza</h2>
+          <ul className="upcoming">
+            {endingDiscounts.map(({ sub, date }) => {
+              const increase = sub.fullPrice! - sub.amount
+              const increaseMonthly = (increase * PAYMENTS_PER_YEAR[sub.frequency]) / 12
+              return (
+                <li key={sub.id}>
+                  <button className="upcoming-item discount" onClick={() => onEdit(sub)}>
+                    <span className="upcoming-date">
+                      <span>{formatShortDate(date)}</span>
+                      <small>{relativeDays(date, today)}</small>
+                    </span>
+                    <span className="upcoming-name">
+                      <span>{sub.name}</span>
+                      <small>
+                        da {formatEuro(sub.amount)} a {formatEuro(sub.fullPrice!)}
+                        {sub.frequency !== 'monthly' && ` · +${formatEuro(increaseMonthly)}/mese`}
+                      </small>
+                    </span>
+                    <strong className="increase">+{formatEuro(increase)}</strong>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      )}
+
+      <div className="dashboard-grid">
+        <section className="panel">
+          <h2>Prossimi addebiti</h2>
+          {upcoming.length === 0 ? (
+            <p className="empty">Nessun addebito nei prossimi {UPCOMING_DAYS} giorni.</p>
+          ) : (
+            <ul className="upcoming">
+              {upcoming.map(({ sub, date }) => {
+                const days = daysBetween(today, date)
+                const level = days <= 2 ? 'urgent' : days <= 7 ? 'soon' : ''
+                const price = priceOn(sub, date)
+                // Segnala il prezzo pieno solo finché il primo addebito a prezzo pieno non è passato.
+                const becomesFull = upcomingIncrease(sub, today) !== null && price > sub.amount
+                return (
+                  <li key={`${sub.id}-${date.getTime()}`}>
+                    <button className={`upcoming-item ${level}`} onClick={() => onEdit(sub)}>
+                      <span className="upcoming-date">
+                        <span>{formatShortDate(date)}</span>
+                        <small>{relativeDays(date, today)}</small>
+                      </span>
+                      <span className="upcoming-name">
+                        <span>{sub.name}</span>
+                        {becomesFull ? (
+                          <small className="full-price-tag">prezzo pieno (prima {formatEuro(sub.amount)})</small>
+                        ) : (
+                          sub.paymentMethod && <small>{sub.paymentMethod}</small>
+                        )}
+                      </span>
+                      <strong>{formatEuro(price)}</strong>
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </section>
+
+        <section className="panel">
+          <h2>Spesa mensile per categoria</h2>
+          <ul className="categories">
+            {categories.map(([name, value]) => (
+              <li key={name}>
+                <div className="category-row">
+                  <span>{name}</span>
+                  <span>{formatEuro(value)}</span>
+                </div>
+                <div className="bar">
+                  <div
+                    className="bar-fill"
+                    style={
+                      {
+                        width: `${(value / maxCategory) * 100}%`,
+                        '--hue': categoryHue(name === UNCATEGORIZED ? '' : name),
+                      } as CSSProperties
+                    }
+                  />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
+    </div>
+  )
+}
