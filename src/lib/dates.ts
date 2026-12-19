@@ -84,6 +84,50 @@ export function renewalsBetween(anchorISO: string, frequency: Frequency, start: 
   return result
 }
 
+/**
+ * Tutti i rinnovi tra `start` e `end` (inclusi), anche precedenti alla data di riferimento:
+ * serve a ricostruire lo storico dei pagamenti già fatti.
+ */
+export function occurrencesBetween(anchorISO: string, frequency: Frequency, start: Date, end: Date): Date[] {
+  const anchor = parseISODate(anchorISO)
+  let k = 0
+  // Torna indietro finché il rinnovo precedente cade ancora dopo l'inizio...
+  while (occurrence(anchor, frequency, k - 1) >= start && k > -10000) k--
+  // ...o vai avanti fino al primo rinnovo non precedente all'inizio.
+  while (occurrence(anchor, frequency, k) < start && k < 10000) k++
+  const result: Date[] = []
+  for (let date = occurrence(anchor, frequency, k); date <= end && result.length < 1000; date = occurrence(anchor, frequency, ++k)) {
+    result.push(date)
+  }
+  return result
+}
+
+/** 'YYYY-MM' del mese di una data. */
+export function monthKey(date: Date | string): string {
+  return typeof date === 'string' ? date.slice(0, 7) : toISODate(date).slice(0, 7)
+}
+
+/** Sposta una chiave 'YYYY-MM' di `delta` mesi. */
+export function shiftMonth(key: string, delta: number): string {
+  const [y, m] = key.split('-').map(Number)
+  return monthKey(new Date(y, m - 1 + delta, 1))
+}
+
+const monthFormatter = new Intl.DateTimeFormat('it-IT', { month: 'long', year: 'numeric' })
+const shortMonthFormatter = new Intl.DateTimeFormat('it-IT', { month: 'short' })
+
+/** "dicembre 2026" */
+export function formatMonth(key: string): string {
+  const [y, m] = key.split('-').map(Number)
+  return monthFormatter.format(new Date(y, m - 1, 1))
+}
+
+/** "dic" */
+export function formatShortMonth(key: string): string {
+  const [y, m] = key.split('-').map(Number)
+  return shortMonthFormatter.format(new Date(y, m - 1, 1)).replace('.', '')
+}
+
 const dateFormatter = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short', year: 'numeric' })
 const shortDateFormatter = new Intl.DateTimeFormat('it-IT', { weekday: 'short', day: 'numeric', month: 'short' })
 

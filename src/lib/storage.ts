@@ -1,123 +1,118 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { Frequency, Subscription, SubscriptionInput } from '../types'
-import { FREQUENCY_LABELS } from '../types'
-import { startOfToday, toISODate } from './dates'
+import type { AppData, Expense, ExpenseInput, SubscriptionInput } from '../types'
+import { startOfToday } from './dates'
+import { newId, parseAppData, serializeAppData } from './data'
+import {
+  addExpense,
+  recordPayments,
+  removeExpense,
+  setSubscriptionActive,
+  updateExpense,
+  updateSubscription,
+} from './ledger'
 
+// Il nome della chiave è rimasto quello della prima versione: il contenuto ora è in formato 2.
 const STORAGE_KEY = 'gestione-abbonamenti.v1'
+const BACKUP_KEY = 'gestione-abbonamenti.ultimo-backup'
 
-interface StoredData {
-  version: 1
-  subscriptions: Subscription[]
-}
+const EMPTY: AppData = { subscriptions: [], expenses: [] }
 
-function newId(): string {
-  return typeof crypto !== 'undefined' && 'randomUUID' in crypto
-    ? crypto.randomUUID()
-    : `${Date.now()}-${Math.random().toString(36).slice(2)}`
-}
-
-function isFrequency(value: unknown): value is Frequency {
-  return typeof value === 'string' && value in FREQUENCY_LABELS
-}
-
-/** Valida e normalizza i dati letti da localStorage o da un file importato. */
-export function parseSubscriptions(raw: unknown): Subscription[] {
-  const list = Array.isArray(raw)
-    ? raw
-    : raw && typeof raw === 'object' && Array.isArray((raw as StoredData).subscriptions)
-      ? (raw as StoredData).subscriptions
-      : null
-  if (!list) throw new Error('Formato file non riconosciuto')
-
-  return list.map((item, index): Subscription => {
-    const s = item as Partial<Subscription>
-    if (!s || typeof s.name !== 'string' || typeof s.amount !== 'number' || !isFrequency(s.frequency)
-      || typeof s.renewalAnchor !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s.renewalAnchor)) {
-      throw new Error(`Abbonamento n. ${index + 1} non valido`)
-    }
-    return {
-      id: typeof s.id === 'string' && s.id ? s.id : newId(),
-      name: s.name,
-      amount: s.amount,
-      frequency: s.frequency,
-      renewalAnchor: s.renewalAnchor,
-      ...(typeof s.fullPrice === 'number' && s.fullPrice > 0 ? { fullPrice: s.fullPrice } : {}),
-      ...(typeof s.discountEndsAt === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.discountEndsAt)
-        ? { discountEndsAt: s.discountEndsAt }
-        : {}),
-      paymentMethod: typeof s.paymentMethod === 'string' ? s.paymentMethod : '',
-      category: typeof s.category === 'string' ? s.category : '',
-      notes: typeof s.notes === 'string' ? s.notes : '',
-      cancelUrl: typeof s.cancelUrl === 'string' ? s.cancelUrl : '',
-      active: s.active !== false,
-      createdAt: typeof s.createdAt === 'string' ? s.createdAt : new Date().toISOString(),
-      ...(typeof s.cancelledAt === 'string' ? { cancelledAt: s.cancelledAt } : {}),
-    }
-  })
-}
-
-function load(): Subscription[] {
+function load(): AppData {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
-    return raw ? parseSubscriptions(JSON.parse(raw)) : []
+    return raw ? parseAppData(JSON.parse(raw), startOfToday()) : EMPTY
   } catch (err) {
     console.error('Impossibile leggere i dati salvati', err)
-    return []
+    return EMPTY
   }
 }
 
-export function exportJSON(subscriptions: Subscription[]): string {
-  const data: StoredData = { version: 1, subscriptions }
-  return JSON.stringify(data, null, 2)
+/** Carica i dati e registra subito gli addebiti arrivati dall'ultima apertura. */
+function loadAndRecord(): { data: AppData; created: Expense[] } {
+  return recordPayments(load(), startOfToday())
 }
 
-export function useSubscriptions() {
-  const [subscriptions, setSubscriptions] = useState<Subscription[]>(load)
+/** Registra gli addebiti dopo ogni modifica, così lo storico è sempre aggiornato. */
+function withPayments(data: AppData): AppData {
+  return recordPayments(data, startOfToday()).data
+}
+
+export function lastBackupDate(): string | null {
+  return localStorage.getItem(BACKUP_KEY)
+}
+
+export function markBackupDone(dateISO: string): void {
+  localStorage.setItem(BACKUP_KEY, dateISO)
+}
+
+export function useAppData() {
+  const [initial] = useState(loadAndRecord)
+  const [data, setData] = useState<AppData>(initial.data)
+  /** Addebiti registrati in automatico all'apertura dell'app, da segnalare. */
+  const [newPayments, setNewPayments] = useState<Expense[]>(initial.created)
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, exportJSON(subscriptions))
-  }, [subscriptions])
+    localStorage.setItem(STORAGE_KEY, serializeAppData(data))
+  }, [data])
 
-  // Mantiene sincronizzate più schede aperte.
   useEffect(() => {
+    // Mantiene sincronizzate più schede aperte.
     const onStorage = (e: StorageEvent) => {
-      if (e.key === STORAGE_KEY) setSubscriptions(load())
+      if (e.key === STORAGE_KEY) setData(loadAndRecord().data)
+    }
+    // Se l'app resta aperta per giorni, registra gli addebiti quando torni a guardarla.
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') setData(withPayments)
     }
     window.addEventListener('storage', onStorage)
-    return () => window.removeEventListener('storage', onStorage)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.removeEventListener('storage', onStorage)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
   }, [])
 
-  const add = useCallback((input: SubscriptionInput) => {
-    setSubscriptions((list) => [
-      ...list,
-      { ...input, id: newId(), active: true, createdAt: new Date().toISOString() },
-    ])
+  const change = useCallback((fn: (data: AppData) => AppData) => {
+    setData((current) => withPayments(fn(current)))
   }, [])
 
-  const update = useCallback((id: string, input: SubscriptionInput) => {
-    setSubscriptions((list) => list.map((s) => (s.id === id ? { ...s, ...input } : s)))
-  }, [])
+  return {
+    data,
+    newPayments,
+    dismissNewPayments: useCallback(() => setNewPayments([]), []),
 
-  const setActive = useCallback((id: string, active: boolean) => {
-    setSubscriptions((list) =>
-      list.map((s) => {
-        if (s.id !== id) return s
-        if (active) {
-          const { cancelledAt: _removed, ...rest } = s
-          return { ...rest, active: true }
-        }
-        return { ...s, active: false, cancelledAt: toISODate(startOfToday()) }
-      }),
-    )
-  }, [])
+    addSubscription: useCallback(
+      (input: SubscriptionInput) =>
+        change((d) => ({
+          ...d,
+          subscriptions: [
+            ...d.subscriptions,
+            { ...input, id: newId(), active: true, createdAt: new Date().toISOString() },
+          ],
+        })),
+      [change],
+    ),
+    updateSubscription: useCallback(
+      (id: string, input: SubscriptionInput) => change((d) => updateSubscription(d, id, input)),
+      [change],
+    ),
+    setSubscriptionActive: useCallback(
+      (id: string, active: boolean) => change((d) => setSubscriptionActive(d, id, active, startOfToday())),
+      [change],
+    ),
+    /** Elimina l'abbonamento; i suoi pagamenti restano nello storico. */
+    removeSubscription: useCallback(
+      (id: string) => change((d) => ({ ...d, subscriptions: d.subscriptions.filter((s) => s.id !== id) })),
+      [change],
+    ),
 
-  const remove = useCallback((id: string) => {
-    setSubscriptions((list) => list.filter((s) => s.id !== id))
-  }, [])
+    addExpense: useCallback((input: ExpenseInput) => change((d) => addExpense(d, input, newId())), [change]),
+    updateExpense: useCallback(
+      (id: string, input: ExpenseInput) => change((d) => updateExpense(d, id, input)),
+      [change],
+    ),
+    removeExpense: useCallback((id: string) => change((d) => removeExpense(d, id)), [change]),
 
-  const replaceAll = useCallback((list: Subscription[]) => {
-    setSubscriptions(list)
-  }, [])
-
-  return { subscriptions, add, update, setActive, remove, replaceAll }
+    replaceAll: useCallback((next: AppData) => change(() => next), [change]),
+  }
 }

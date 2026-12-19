@@ -32,6 +32,7 @@ export function SubscriptionForm({ editing, categories, paymentMethods, onSave, 
     editing?.fullPrice !== undefined ? String(editing.fullPrice).replace('.', ',') : '',
   )
   const [discountEnd, setDiscountEnd] = useState(editing?.discountEndsAt ?? '')
+  const [startDate, setStartDate] = useState(editing?.startDate ?? '')
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -78,6 +79,8 @@ export function SubscriptionForm({ editing, categories, paymentMethods, onSave, 
       // Valori espliciti (anche undefined) così, togliendo lo sconto, i vecchi dati vengono cancellati.
       fullPrice: parsedFullPrice,
       discountEndsAt: discounted && discountEnd ? discountEnd : undefined,
+      // Vuoto = non cambiare (per un abbonamento nuovo: si parte dal prossimo rinnovo).
+      startDate: startDate || undefined,
     })
   }
 
@@ -122,6 +125,16 @@ export function SubscriptionForm({ editing, categories, paymentMethods, onSave, 
           <span>Prossimo rinnovo *</span>
           <input type="date" value={renewal} onChange={(e) => setRenewal(e.target.value)} />
           <small>I rinnovi successivi vengono calcolati in automatico.</small>
+        </label>
+
+        <label className="field">
+          <span>Primo addebito (per lo storico)</span>
+          <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+          <small>
+            {editing
+              ? 'Lo storico registra i pagamenti da questa data. Se la sposti in avanti, gli addebiti automatici precedenti vengono tolti.'
+              : 'Se l’abbonamento è già attivo da tempo, indica quando è iniziato: lo storico registrerà anche i pagamenti passati. Vuoto = dal prossimo rinnovo.'}
+          </small>
         </label>
 
         <fieldset className={`discount-box ${discounted ? 'open' : ''}`}>

@@ -20,3 +20,18 @@ export function categoryHue(category: string): number {
   for (const ch of category || UNCATEGORIZED) hash = (hash * 31 + ch.charCodeAt(0)) | 0
   return Math.abs(hash) % 360
 }
+
+/** Categorie delle spese generiche: un elenco separato da quello degli abbonamenti. */
+export const DEFAULT_EXPENSE_CATEGORIES = [
+  'Spesa alimentare',
+  'Casa e bollette',
+  'Trasporti e carburante',
+  'Ristoranti e bar',
+  'Salute',
+  'Abbigliamento',
+  'Svago',
+  'Viaggi',
+  'Regali',
+  'Istruzione',
+  'Altro',
+]

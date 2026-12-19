@@ -44,6 +44,40 @@ export interface Subscription {
   createdAt: string
   /** Data di disattivazione (YYYY-MM-DD), solo per gli abbonamenti archiviati. */
   cancelledAt?: string
+  /**
+   * Primo giorno (YYYY-MM-DD) da cui i pagamenti vengono registrati nello storico.
+   * Se manca si parte dalla data di riferimento del rinnovo.
+   */
+  startDate?: string
+  /** Ultimo giorno (YYYY-MM-DD) per cui i pagamenti sono già stati registrati nello storico. */
+  recordedThrough?: string
 }
 
-export type SubscriptionInput = Omit<Subscription, 'id' | 'createdAt' | 'active' | 'cancelledAt'>
+export type SubscriptionInput = Omit<
+  Subscription,
+  'id' | 'createdAt' | 'active' | 'cancelledAt' | 'recordedThrough'
+>
+
+/** Un pagamento dello storico: un addebito di un abbonamento o una spesa inserita a mano. */
+export interface Expense {
+  /** Per gli addebiti degli abbonamenti è `sub:<id abbonamento>:<data>`, così non si creano doppioni. */
+  id: string
+  /** Data del pagamento (YYYY-MM-DD). */
+  date: string
+  /** Importo in euro, congelato: modificare l'abbonamento non cambia i pagamenti già registrati. */
+  amount: number
+  description: string
+  category: string
+  paymentMethod: string
+  notes: string
+  source: 'subscription' | 'manual'
+  /** Abbonamento che ha generato il pagamento (può non esistere più). */
+  subscriptionId?: string
+}
+
+export type ExpenseInput = Pick<Expense, 'date' | 'amount' | 'description' | 'category' | 'paymentMethod' | 'notes'>
+
+export interface AppData {
+  subscriptions: Subscription[]
+  expenses: Expense[]
+}
