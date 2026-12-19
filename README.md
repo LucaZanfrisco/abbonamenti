@@ -13,8 +13,23 @@ quando arriva il prossimo addebito e con quale metodo di pagamento.
   Gli addebiti successivi passano da soli al prezzo pieno; la panoramica mostra il risparmio attuale
   e gli sconti che scadono nei prossimi 60 giorni con il rincaro previsto.
 - **Archivio**: gli abbonamenti disattivati restano consultabili e si possono riattivare.
-- **"Cos'è questo addebito?"**: cerca per nome, importo (`9,99`), categoria o metodo di pagamento.
-- **Backup**: menu ⋯ → Esporta/Importa (file JSON).
+- **Spese**: le spese generiche (spesa, bollette, carburante…) con data, importo, categoria e metodo di
+  pagamento. Vista per mese con totale, confronto col mese prima e ripartizione per categoria.
+  Le categorie delle spese sono un elenco separato da quello degli abbonamenti.
+- **Storico**: tutti i pagamenti, abbonamenti e spese insieme, raggruppati per mese. Filtri per tipo,
+  categoria e metodo di pagamento, grafico degli ultimi 12 mesi (tocca un mese per filtrarlo),
+  esportazione in CSV per Excel. Ogni pagamento si può correggere o eliminare.
+- **Pagamenti automatici**: a ogni apertura l'app registra nello storico gli addebiti degli abbonamenti
+  arrivati nel frattempo, con il prezzo valido in quel giorno (sconti compresi). Gli importi registrati
+  non cambiano più: modificare un abbonamento vale solo per il futuro, e un pagamento eliminato non
+  ricompare. Il campo "Primo addebito" dell'abbonamento dice da quando registrare; per gli abbonamenti
+  inseriti prima di questa funzione lo storico parte dal 1° gennaio. Eliminando un abbonamento,
+  i suoi pagamenti restano nello storico.
+- **Panoramica**: speso finora nel mese (abbonamenti + spese), previsto a fine mese, mese scorso.
+- **"Cos'è questo addebito?"**: cerca per nome, importo (`9,99`), categoria o metodo di pagamento,
+  sia tra gli abbonamenti sia nello storico.
+- **Backup**: menu ⋯ → Esporta/Importa (file JSON, contiene abbonamenti e storico). I backup della
+  versione precedente si importano ancora. Se l'ultimo backup ha più di 30 giorni compare un promemoria.
 
 I dati sono salvati **solo nel browser del dispositivo** (localStorage): non c'è nessun server.
 Telefono e PC hanno quindi dati separati; usa esporta/importa per spostarli o fare un backup.
@@ -28,6 +43,15 @@ npm run dev
 
 Apri http://localhost:5173. Dal telefono sulla stessa rete Wi-Fi usa l'indirizzo "Network"
 che Vite stampa nel terminale.
+
+## Test
+
+```bash
+npm test
+```
+
+I test (Vitest) coprono il calcolo dei rinnovi, la registrazione automatica dei pagamenti,
+il formato dei dati e il CSV.
 
 ## Online
 

@@ -1,6 +1,15 @@
-import type { CSSProperties } from 'react'
-import type { Subscription } from '../types'
-import { addDays, daysBetween, formatShortDate, relativeDays, renewalsBetween, startOfToday } from '../lib/dates'
+import type { Expense, Subscription } from '../types'
+import {
+  addDays,
+  daysBetween,
+  formatMonth,
+  formatShortDate,
+  monthKey,
+  relativeDays,
+  renewalsBetween,
+  shiftMonth,
+  startOfToday,
+} from '../lib/dates'
 import {
   formatEuro,
   monthlyCost,
@@ -10,36 +19,127 @@ import {
   yearlyCost,
 } from '../lib/money'
 import { PAYMENTS_PER_YEAR } from '../types'
-import { categoryHue, UNCATEGORIZED } from '../lib/categories'
+import { sumAmounts } from '../lib/ledger'
+import { CategoryBars } from './CategoryBars'
 
 interface Props {
   subscriptions: Subscription[]
+  expenses: Expense[]
   onEdit: (sub: Subscription) => void
   onAdd: () => void
+  onAddExpense: () => void
+  onOpenHistory: () => void
 }
 
 const UPCOMING_DAYS = 30
 /** Con quanto anticipo segnalare la fine di uno sconto, per avere il tempo di disdire. */
 const DISCOUNT_WARNING_DAYS = 60
 
-export function Dashboard({ subscriptions, onEdit, onAdd }: Props) {
+export function Dashboard({ subscriptions, expenses, onEdit, onAdd, onAddExpense, onOpenHistory }: Props) {
   const active = subscriptions.filter((s) => s.active)
 
-  if (active.length === 0) {
+  if (active.length === 0 && expenses.length === 0) {
     return (
       <div className="welcome">
-        <h2>Nessun abbonamento attivo</h2>
+        <h2>Benvenuto</h2>
         <p>
-          Aggiungi i tuoi abbonamenti per vedere quanto spendi e quando arriveranno i prossimi addebiti.
+          Aggiungi i tuoi abbonamenti per vedere quanto spendi e quando arriveranno i prossimi addebiti, e
+          registra le altre spese per avere tutto in un unico storico.
         </p>
-        <button className="button primary" onClick={onAdd}>
-          + Aggiungi il primo abbonamento
-        </button>
+        <div className="welcome-actions">
+          <button className="button primary" onClick={onAdd}>
+            + Abbonamento
+          </button>
+          <button className="button secondary" onClick={onAddExpense}>
+            + Spesa
+          </button>
+        </div>
       </div>
     )
   }
 
   const today = startOfToday()
+
+  return (
+    <div className="dashboard">
+      <MonthSpending subscriptions={active} expenses={expenses} today={today} onOpenHistory={onOpenHistory} />
+      {active.length > 0 ? (
+        <SubscriptionsOverview subscriptions={active} today={today} onEdit={onEdit} />
+      ) : (
+        <p className="empty">
+          Nessun abbonamento attivo.{' '}
+          <button className="link-button" onClick={onAdd}>
+            Aggiungine uno
+          </button>
+        </p>
+      )}
+    </div>
+  )
+}
+
+interface MonthSpendingProps {
+  subscriptions: Subscription[]
+  expenses: Expense[]
+  today: Date
+  onOpenHistory: () => void
+}
+
+/** Quanto è stato speso davvero questo mese (storico) e quanto si prevede a fine mese. */
+function MonthSpending({ subscriptions, expenses, today, onOpenHistory }: MonthSpendingProps) {
+  const month = monthKey(today)
+  const thisMonth = expenses.filter((e) => monthKey(e.date) === month)
+  const lastMonth = expenses.filter((e) => monthKey(e.date) === shiftMonth(month, -1))
+  const spent = sumAmounts(thisMonth)
+  const fromSubs = sumAmounts(thisMonth.filter((e) => e.source === 'subscription'))
+  const fromManual = sumAmounts(thisMonth.filter((e) => e.source === 'manual'))
+
+  // Addebiti degli abbonamenti ancora da arrivare entro fine mese.
+  const monthEnd = new Date(today.getFullYear(), today.getMonth() + 1, 0)
+  const pending = subscriptions
+    .flatMap((sub) => renewalsBetween(sub.renewalAnchor, sub.frequency, addDays(today, 1), monthEnd).map((date) => priceOn(sub, date)))
+    .reduce((sum, value) => sum + value, 0)
+
+  const manualThisMonth = thisMonth.filter((e) => e.source === 'manual')
+
+  return (
+    <>
+      <h2 className="section-title first">Questo mese · {formatMonth(month)}</h2>
+      <section className="stats">
+        <button className="stat stat-button" onClick={onOpenHistory}>
+          <span className="stat-label">Speso finora</span>
+          <strong className="stat-value">{formatEuro(spent)}</strong>
+          <small>
+            abbonamenti {formatEuro(fromSubs)} · spese {formatEuro(fromManual)}
+          </small>
+        </button>
+        <div className="stat">
+          <span className="stat-label">Previsto a fine mese</span>
+          <strong className="stat-value">{formatEuro(spent + pending)}</strong>
+          <small>{pending > 0 ? `+${formatEuro(pending)} di abbonamenti in arrivo` : 'nessun altro addebito previsto'}</small>
+        </div>
+        <div className="stat">
+          <span className="stat-label">Mese scorso</span>
+          <strong className="stat-value">{formatEuro(sumAmounts(lastMonth))}</strong>
+          <small>{formatMonth(shiftMonth(month, -1))}, intero mese</small>
+        </div>
+      </section>
+      {manualThisMonth.length > 0 && (
+        <section className="panel spending-panel">
+          <h2>Spese del mese per categoria</h2>
+          <CategoryBars items={manualThisMonth} />
+        </section>
+      )}
+    </>
+  )
+}
+
+interface OverviewProps {
+  subscriptions: Subscription[]
+  today: Date
+  onEdit: (sub: Subscription) => void
+}
+
+function SubscriptionsOverview({ subscriptions: active, today, onEdit }: OverviewProps) {
   const end = addDays(today, UPCOMING_DAYS)
 
   const monthly = active.reduce((sum, s) => sum + monthlyCost(s), 0)
@@ -58,16 +158,9 @@ export function Dashboard({ subscriptions, onEdit, onAdd }: Props) {
     .filter((d): d is { sub: Subscription; date: Date } => d.date !== null && d.date <= discountWarningEnd)
     .sort((a, b) => a.date.getTime() - b.date.getTime())
 
-  const byCategory = new Map<string, number>()
-  for (const s of active) {
-    const key = s.category || UNCATEGORIZED
-    byCategory.set(key, (byCategory.get(key) ?? 0) + monthlyCost(s))
-  }
-  const categories = [...byCategory.entries()].sort((a, b) => b[1] - a[1])
-  const maxCategory = categories[0]?.[1] ?? 1
-
   return (
-    <div className="dashboard">
+    <>
+      <h2 className="section-title">Abbonamenti</h2>
       <section className="stats">
         <div className="stat">
           <span className="stat-label">Al mese</span>
@@ -163,29 +256,9 @@ export function Dashboard({ subscriptions, onEdit, onAdd }: Props) {
 
         <section className="panel">
           <h2>Spesa mensile per categoria</h2>
-          <ul className="categories">
-            {categories.map(([name, value]) => (
-              <li key={name}>
-                <div className="category-row">
-                  <span>{name}</span>
-                  <span>{formatEuro(value)}</span>
-                </div>
-                <div className="bar">
-                  <div
-                    className="bar-fill"
-                    style={
-                      {
-                        width: `${(value / maxCategory) * 100}%`,
-                        '--hue': categoryHue(name === UNCATEGORIZED ? '' : name),
-                      } as CSSProperties
-                    }
-                  />
-                </div>
-              </li>
-            ))}
-          </ul>
+          <CategoryBars items={active.map((sub) => ({ category: sub.category, amount: monthlyCost(sub, today) }))} />
         </section>
       </div>
-    </div>
+    </>
   )
 }
